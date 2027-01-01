@@ -185,6 +185,50 @@ class ApiCache(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+# --- Search index DDL --------------------------------------------------------
+#
+# Diacritics-insensitive, indexed search over the seed-managed pages/redirects.
+# One source of truth applied in two places: the Alembic migration runs it at
+# startup, and the test fixture runs it after create_all (the tests build the
+# schema with metadata, not migrations).
+#
+# unaccent() is only STABLE, so it cannot go in an index expression directly;
+# f_unaccent wraps it as IMMUTABLE. The GIN/pg_trgm indexes then serve the
+# leading-wildcard `LIKE '%q%'` the ranking query relies on, which no B-tree can.
+# All statements are idempotent, so running them whether or not the seed dump
+# already carried them is safe.
+#
+# The two index statements are guarded by to_regclass: pages/redirects are
+# seed-managed, so on a never-seeded database they do not exist yet. The index
+# is then skipped rather than crashing the startup migration -- game_data_ready
+# already turns that state into a 503, which is the signal a deploy should get.
+# When the seed has run (the normal path) the tables exist and the index is
+# built.
+SEARCH_DDL: tuple[str, ...] = (
+    "CREATE EXTENSION IF NOT EXISTS unaccent",
+    "CREATE EXTENSION IF NOT EXISTS pg_trgm",
+    (
+        "CREATE OR REPLACE FUNCTION f_unaccent(text) RETURNS text "
+        "LANGUAGE sql IMMUTABLE PARALLEL SAFE STRICT "
+        "AS $func$ SELECT public.unaccent('public.unaccent', $1) $func$"
+    ),
+    (
+        "DO $do$ BEGIN "
+        "IF to_regclass('public.pages') IS NOT NULL THEN "
+        "CREATE INDEX IF NOT EXISTS ix_pages_norm_trgm ON pages "
+        "USING gin (f_unaccent(lower(replace(title, '_', ' '))) gin_trgm_ops); "
+        "END IF; END $do$"
+    ),
+    (
+        "DO $do$ BEGIN "
+        "IF to_regclass('public.redirects') IS NOT NULL THEN "
+        "CREATE INDEX IF NOT EXISTS ix_redirects_norm_trgm ON redirects "
+        "USING gin (f_unaccent(lower(replace(redirect_title, '_', ' '))) gin_trgm_ops); "
+        "END IF; END $do$"
+    ),
+)
+
+
 # --- Engine and sessions -----------------------------------------------------
 
 _engine: AsyncEngine | None = None

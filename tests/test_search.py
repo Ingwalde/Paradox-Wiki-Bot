@@ -133,3 +133,26 @@ async def test_random_page_picks_among_all_rows(game_db) -> None:
     seen = {(await search.random_page("test"))["title"] for _ in range(30)}
     # Overwhelmingly unlikely to land on the same one of 20 pages 30 times running.
     assert len(seen) > 1
+
+
+# --- diacritics-insensitive matching -----------------------------------------
+
+
+async def test_search_pages_ignores_diacritics_both_ways(game_db) -> None:
+    await insert_page(game_db, "Lübeck", "https://wiki/Lubeck")
+    # A query typed without the umlaut still finds the accented title,
+    assert [r["title"] for r in await search.search_pages("test", "lubeck")] == ["Lübeck"]
+    # and an accented query finds it too.
+    assert [r["title"] for r in await search.search_pages("test", "lübeck")] == ["Lübeck"]
+
+
+async def test_search_pages_matches_accented_redirect_title(game_db) -> None:
+    await insert_page(game_db, "Holy Roman Empire", "https://wiki/HRE")
+    await insert_redirect(game_db, "Münster", "https://wiki/HRE")
+    results = await search.search_pages("test", "munster")
+    assert results and results[0]["title"] == "Holy Roman Empire"
+
+
+async def test_suggest_similar_ignores_diacritics(game_db) -> None:
+    await insert_page(game_db, "Lübeck", "https://wiki/Lubeck")
+    assert [r["title"] for r in await search.suggest_similar("test", "lubeck")] == ["Lübeck"]

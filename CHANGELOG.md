@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Changed
+- Search is now diacritics-insensitive and trigram-indexed. `-eu4 lubeck` finds
+  `Lübeck` (and vice versa): the ranking query folds both the query and the
+  title through `unaccent` via an IMMUTABLE `f_unaccent` wrapper, and matching
+  runs against a `pg_trgm` GIN index on that expression, so the leading-wildcard
+  `LIKE '%q%'` is index-served instead of a full scan. Fuzzy "did you mean"
+  suggestions strip accents too. An Alembic migration adds the `unaccent` and
+  `pg_trgm` extensions, the wrapper, and the indexes (the index build is skipped
+  on a not-yet-seeded database rather than failing startup).
+
+---
+
 ## [0.3.0] - 2026-08-28
 
 ### Added

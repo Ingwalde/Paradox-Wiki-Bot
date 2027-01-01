@@ -8,6 +8,7 @@ The CRUD around the writable tables uses the ORM; this does not.
 from __future__ import annotations
 
 import difflib
+import unicodedata
 from typing import Any
 
 from sqlalchemy import func, select, text
@@ -22,6 +23,16 @@ FUZZY_MATCH_CUTOFF = 0.6
 def normalize(text: str) -> str:
     """Fold a title or query into the form used for comparison."""
     return text.lower().replace("_", " ").strip()
+
+
+def strip_accents(text: str) -> str:
+    """Drop diacritics so 'lubeck' and 'Lübeck' compare equal.
+
+    Decompose to NFKD and drop the combining marks. Used only by the Python-side
+    fuzzy suggestions; search_pages does the same fold in SQL via f_unaccent, so
+    both the query and the indexed column go through one consistent unaccenting.
+    """
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
 def escape_like(text: str) -> str:
@@ -40,33 +51,43 @@ _STRIP_FRAGMENT_SQL = "split_part(r.target_page_url, '#', 1)"
 # (each with a different #fragment) down to one row -- Postgres rejects the bare
 # columns SQLite allowed under GROUP BY, so the best-ranked row per title is
 # picked by the inner ORDER BY and the final ordering is applied outside.
+#
+# f_unaccent wraps both the column expression and the bound query on every
+# comparison, so diacritics are ignored symmetrically ("lubeck" matches "Lübeck"
+# and vice versa). The same expression is indexed (ix_pages_norm_trgm, pg_trgm),
+# so the leading-wildcard `LIKE '%q%'` is index-served rather than a full scan.
 _SEARCH_SQL = text(
     f"""
 WITH matches AS (
     SELECT
         title, url, image_url,
         CASE
-            WHEN lower(replace(title, '_', ' ')) = :exact THEN 0
-            WHEN lower(replace(title, '_', ' ')) LIKE :prefix ESCAPE '\\' THEN 1
+            WHEN f_unaccent(lower(replace(title, '_', ' '))) = f_unaccent(:exact) THEN 0
+            WHEN f_unaccent(lower(replace(title, '_', ' '))) LIKE f_unaccent(:prefix) ESCAPE '\\'
+                THEN 1
             ELSE 2
         END AS rank
     FROM pages
     WHERE game_key = :game
-      AND lower(replace(title, '_', ' ')) LIKE :contains ESCAPE '\\'
+      AND f_unaccent(lower(replace(title, '_', ' '))) LIKE f_unaccent(:contains) ESCAPE '\\'
 
     UNION ALL
 
     SELECT
         p.title, r.target_page_url AS url, p.image_url,
         CASE
-            WHEN lower(replace(r.redirect_title, '_', ' ')) = :exact THEN 0
-            WHEN lower(replace(r.redirect_title, '_', ' ')) LIKE :prefix ESCAPE '\\' THEN 1
+            WHEN f_unaccent(lower(replace(r.redirect_title, '_', ' '))) = f_unaccent(:exact)
+                THEN 0
+            WHEN f_unaccent(lower(replace(r.redirect_title, '_', ' '))) LIKE f_unaccent(:prefix)
+                    ESCAPE '\\'
+                THEN 1
             ELSE 2
         END AS rank
     FROM redirects r
     JOIN pages p ON p.url = {_STRIP_FRAGMENT_SQL} AND p.game_key = r.game_key
     WHERE r.game_key = :game
-      AND lower(replace(r.redirect_title, '_', ' ')) LIKE :contains ESCAPE '\\'
+      AND f_unaccent(lower(replace(r.redirect_title, '_', ' '))) LIKE f_unaccent(:contains)
+          ESCAPE '\\'
 )
 SELECT title, url, image_url, best_rank
 FROM (
@@ -156,18 +177,20 @@ async def suggest_similar(
     normalized = normalize(query)
     if not normalized:
         return []
+    needle = strip_accents(normalized)
 
     stmt = select(Pages.title, Pages.url, Pages.image_url).where(Pages.game_key == game_key)
     async with session() as sess:
         rows = (await sess.execute(stmt)).all()
 
-    # If two titles normalize the same, the later one silently wins; harmless
-    # for a "did you mean" hint.
-    by_normalized = {normalize(row.title): row for row in rows}
+    # Match on the accent-stripped form so a query without diacritics can still
+    # suggest an accented title. If two titles fold the same, the later one
+    # silently wins; harmless for a "did you mean" hint.
+    by_folded = {strip_accents(normalize(row.title)): row for row in rows}
     close = difflib.get_close_matches(
-        normalized, by_normalized.keys(), n=limit, cutoff=FUZZY_MATCH_CUTOFF
+        needle, by_folded.keys(), n=limit, cutoff=FUZZY_MATCH_CUTOFF
     )
-    return [dict(by_normalized[title]._mapping) for title in close]
+    return [dict(by_folded[folded]._mapping) for folded in close]
 
 
 async def db_stats(game_key: str) -> dict[str, Any] | None:

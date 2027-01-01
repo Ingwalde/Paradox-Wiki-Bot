@@ -33,6 +33,11 @@ async def db() -> AsyncIterator[None]:
     engine = storage.get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(storage.Base.metadata.create_all)
+        # The Alembic migration applies these in production; the tests build the
+        # schema from metadata, so apply the same search DDL (f_unaccent,
+        # extensions, trigram indexes) here, or search_pages' f_unaccent() fails.
+        for statement in storage.SEARCH_DDL:
+            await conn.execute(text(statement))
         tables = ", ".join(t.name for t in storage.Base.metadata.sorted_tables)
         if tables:
             await conn.execute(text(f"TRUNCATE TABLE {tables} RESTART IDENTITY CASCADE"))
