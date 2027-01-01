@@ -37,11 +37,34 @@ def _build_page_embed(page: dict, game_key: str, footer_prefix: str) -> discord.
 class ExtrasCog(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
+
+    async def cog_load(self) -> None:
+        # Start the loops here, not in __init__: if add_cog fails after the
+        # constructor, a loop started in __init__ keeps running on a cog that is
+        # no longer registered.
+        self.prune_searches.start()
         if settings.daily_fact_channel_id:
             self.daily_fact.start()
 
     async def cog_unload(self) -> None:
         self.daily_fact.cancel()
+        self.prune_searches.cancel()
+
+    @tasks.loop(hours=24)
+    async def prune_searches(self) -> None:
+        """Drop SearchLog rows past the retention window. SearchLog is the only
+        unbounded-growth table; this keeps it from growing without limit."""
+        try:
+            removed = await stats.prune_old_searches()
+        except StorageError:
+            logger.exception("SearchLog pruning failed")
+            return
+        if removed:
+            logger.info("Pruned %d search-log row(s) past retention", removed)
+
+    @prune_searches.before_loop
+    async def before_prune(self) -> None:
+        await self.bot.wait_until_ready()
 
     @commands.command(name="random", help="Випадкова стаття з вікі")
     @commands.cooldown(

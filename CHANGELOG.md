@@ -4,6 +4,32 @@ All notable changes to this project will be documented in this file.
 
 ---
 
+## [Unreleased]
+
+### Added
+- `SearchLog` retention: a daily loop drops search rows older than
+  `STATS_RETENTION_DAYS` (default 90), so the only unbounded-growth table stays
+  bounded. `stats.prune_old_searches()` does the delete.
+
+### Changed
+- `-tools` no longer burns the upload cooldown when the user never attaches a
+  file: the cooldown is reset on the attachment timeout.
+- `ExtrasCog` starts its task loops in `cog_load`, not `__init__`, so a failed
+  `add_cog` cannot leave a loop running on an unregistered cog.
+
+### Fixed
+- `pdx_tools` builds the Basic auth header directly (stdlib base64) instead of
+  the deprecated `aiohttp.BasicAuth` / `auth=` parameter, removing the
+  deprecation warnings and the coupling to a specific aiohttp version.
+- `PaginatedResultsView` raises a clear error on empty pages instead of an
+  opaque `IndexError` from `build_embed`.
+- `search_context.remember` re-inserts an existing key so a repeated write
+  refreshes its recency rather than risking early eviction.
+- Dockerfile `CMD` drops the redundant `sh -c` wrapper (`["python", "main.py"]`
+  is already PID 1 and receives SIGTERM directly).
+
+---
+
 ## [0.3.0] - 2026-08-28
 
 ### Added

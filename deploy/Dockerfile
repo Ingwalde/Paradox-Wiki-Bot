@@ -66,7 +66,7 @@ USER botuser
 # keep-alive/health port the app listens on.
 EXPOSE 8080
 
-# `exec` replaces the shell with the Python process (same PID) so SIGTERM from
-# `docker stop` / `compose down` reaches it directly instead of being swallowed
-# by dash. discord.py closes the gateway cleanly on that signal.
-CMD ["sh", "-c", "exec python main.py"]
+# Exec form: Python is PID 1, so SIGTERM from `docker stop` / `compose down`
+# reaches it directly (no shell to swallow it), and discord.py closes the
+# gateway cleanly on that signal. No `sh -c` wrapper is needed for that.
+CMD ["python", "main.py"]

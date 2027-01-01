@@ -126,6 +126,10 @@ class FakeContext(FakeSendable):
         super().__init__()
         self.author = FakeAuthor(user_id)
         self.channel = object()
+        # A real Context bound to a command exposes .command; invoking a
+        # callback directly (as these tests do) has none, so code that touches
+        # ctx.command must tolerate None. Tests that assert on it set their own.
+        self.command = None
 
 
 class FakeResponse:

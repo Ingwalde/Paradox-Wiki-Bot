@@ -51,3 +51,27 @@ async def test_trending_excludes_old_searches(db: None) -> None:
             {"q": "absolutism"},
         )
     assert await stats.trending("eu4", days=7) == []
+
+
+async def test_prune_old_searches_drops_old_keeps_recent(db: None) -> None:
+    await stats.record_search("eu4", "recent")
+    await stats.record_search("eu4", "old")
+    async with session() as sess:
+        await sess.execute(
+            text("UPDATE search_log SET timestamp = now() - interval '200 days' "
+                 "WHERE query = 'old'")
+        )
+    removed = await stats.prune_old_searches(days=90)
+    assert removed == 1
+    rows = await stats.trending("eu4", days=365)
+    assert [r["query"] for r in rows] == ["recent"]
+
+
+async def test_prune_old_searches_uses_configured_default(db: None, monkeypatch) -> None:
+    from paradox_bot.config import settings
+
+    monkeypatch.setattr(settings, "stats_retention_days", 30)
+    await stats.record_search("eu4", "x")
+    async with session() as sess:
+        await sess.execute(text("UPDATE search_log SET timestamp = now() - interval '45 days'"))
+    assert await stats.prune_old_searches() == 1

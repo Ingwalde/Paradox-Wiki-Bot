@@ -105,3 +105,14 @@ def test_page_count(count: int, expected: int) -> None:
 def test_single_page_has_no_navigation() -> None:
     view = PaginatedResultsView(_pages(3), GAME, author_id=1)
     assert all(getattr(item, "url", None) for item in view.children)
+
+
+def test_paginated_view_rejects_empty_pages() -> None:
+    import pytest
+
+    from paradox_bot.games import GameInfo
+    from paradox_bot.ui.views import PaginatedResultsView
+
+    game = GameInfo(key="t", name="T", color=0, logo="", wiki_subdomain="t")
+    with pytest.raises(ValueError, match="at least one page"):
+        PaginatedResultsView([], game, author_id=1)

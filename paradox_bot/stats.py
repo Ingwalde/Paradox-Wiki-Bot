@@ -2,11 +2,32 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
-from sqlalchemy import func, select
+from sqlalchemy import CursorResult, delete, func, select
 
+from paradox_bot.config import settings
 from paradox_bot.storage import SearchLog, session
+
+
+async def prune_old_searches(days: int | None = None) -> int:
+    """Delete SearchLog rows older than the retention window; return how many.
+
+    SearchLog is the only table that grows without bound (one row per search,
+    forever). A daily loop calls this so -trending's data stays current-ish and
+    the table stays small. Defaults to settings.stats_retention_days.
+
+    Raises:
+        StorageError: If the delete fails.
+    """
+    if days is None:
+        days = settings.stats_retention_days
+    stmt = delete(SearchLog).where(
+        SearchLog.timestamp < func.now() - func.make_interval(0, 0, 0, days)
+    )
+    async with session() as sess:
+        result = cast("CursorResult[Any]", await sess.execute(stmt))
+        return result.rowcount or 0
 
 
 async def record_search(game_key: str, query: str) -> None:
