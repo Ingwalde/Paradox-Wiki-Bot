@@ -25,3 +25,16 @@ def test_remember_prunes_oldest_beyond_cap(monkeypatch) -> None:
     assert search_context.get(0) is None
     assert search_context.get(1) is None
     assert [search_context.get(i)["query"] for i in (2, 3, 4)] == ["2", "3", "4"]
+
+
+def test_repeated_remember_refreshes_recency(monkeypatch) -> None:
+    """A second write to a message should make it most-recent, not evict early."""
+    search_context.clear()
+    monkeypatch.setattr(search_context, "MAX_SEARCH_CONTEXT", 2)
+    search_context.remember(1, query="a")
+    search_context.remember(2, query="b")
+    search_context.remember(1, query="a2")  # touch 1 -> now most recent
+    search_context.remember(3, query="c")   # evicts the oldest, which is now 2
+    assert search_context.get(1) == {"query": "a2"}
+    assert search_context.get(2) is None
+    assert search_context.get(3) == {"query": "c"}

@@ -192,3 +192,19 @@ def test_bookkeeping_failure_does_not_hide_a_successful_upload(
 
     # The upload really happened; a failed local write must not turn it into an error.
     assert ctx.texts[-1] == "✅ Завантажено: https://pdx.tools/eu4/saves/abc123"
+
+
+def test_timeout_resets_the_cooldown(ctx: FakeContext) -> None:
+    class _Cmd:
+        def __init__(self) -> None:
+            self.reset_for: list[object] = []
+
+        def reset_cooldown(self, context: object) -> None:
+            self.reset_for.append(context)
+
+    ctx.command = _Cmd()  # type: ignore[assignment]
+    cog = ToolsCog(bot=FakeBot(None))  # no attachment -> wait_for times out
+    asyncio.run(cog.tools.callback(cog, ctx))
+
+    assert ctx.command.reset_for == [ctx]
+    assert "Час очікування" in ctx.texts[-1]

@@ -57,6 +57,10 @@ class ToolsCog(commands.Cog):
                 "message", timeout=settings.upload_wait_seconds, check=check
             )
         except TimeoutError:
+            # The cooldown is charged when -tools starts; a user who never
+            # attached a file should not wait another minute for nothing.
+            if ctx.command is not None:
+                ctx.command.reset_cooldown(ctx)
             await ctx.send("⏱️ Час очікування вичерпано. Спробуйте ще раз.")
             return
 

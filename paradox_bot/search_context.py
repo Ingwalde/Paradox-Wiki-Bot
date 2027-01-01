@@ -19,6 +19,9 @@ _contexts: dict[int, dict[str, Any]] = {}
 
 def remember(message_id: int, **context: Any) -> None:
     """Record what a search-result message was showing."""
+    # Re-insert at the end so a repeated write refreshes recency; otherwise a
+    # message written to twice could be evicted before genuinely older ones.
+    _contexts.pop(message_id, None)
     _contexts[message_id] = context
     while len(_contexts) > MAX_SEARCH_CONTEXT:
         _contexts.pop(next(iter(_contexts)))

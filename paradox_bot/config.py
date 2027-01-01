@@ -123,6 +123,8 @@ class Settings:
     search_max_results: int = 35
     max_buttons: int = 5
     max_query_length: int = 100
+    # How long a -trending search-log row is kept before the daily prune drops it.
+    stats_retention_days: int = 90
 
     # Discord rejects an embed field value longer than this.
     embed_field_limit: int = 1024
@@ -156,6 +158,9 @@ class Settings:
         daily_fact_channel_id = _parse_int(
             os.getenv("DAILY_FACT_CHANNEL_ID", ""), name="DAILY_FACT_CHANNEL_ID"
         )
+        retention_days = _parse_int(
+            os.getenv("STATS_RETENTION_DAYS", ""), name="STATS_RETENTION_DAYS"
+        )
 
         return cls(
             token=os.getenv("TOKEN", "").strip(),
@@ -165,6 +170,7 @@ class Settings:
             server_port=port if port is not None else 8080,
             dev_guild_id=dev_guild_id,
             daily_fact_channel_id=daily_fact_channel_id,
+            stats_retention_days=retention_days if retention_days is not None else 90,
             pdx_tools_user_id=os.getenv("PDX_TOOLS_USER_ID", "").strip(),
             pdx_tools_api_key=os.getenv("PDX_TOOLS_API_KEY", "").strip(),
             pdx_tools_api_url=os.getenv(

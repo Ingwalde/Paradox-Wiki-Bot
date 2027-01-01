@@ -168,3 +168,25 @@ def test_daily_fact_survives_a_database_error(cog: ExtrasCog, monkeypatch) -> No
     monkeypatch.setattr("paradox_bot.cogs.extras.search.random_page", boom)
     asyncio.run(cog.daily_fact())
     assert channel.sent == []
+
+
+async def test_prune_searches_loop_calls_prune(cog: ExtrasCog, monkeypatch) -> None:
+    calls: list[int] = []
+
+    async def fake_prune() -> int:
+        calls.append(1)
+        return 3
+
+    monkeypatch.setattr("paradox_bot.cogs.extras.stats.prune_old_searches", fake_prune)
+    await cog.prune_searches()
+    assert calls == [1]
+
+
+async def test_prune_searches_survives_db_error(cog: ExtrasCog, monkeypatch) -> None:
+    from paradox_bot.storage import StorageError
+
+    async def boom() -> int:
+        raise StorageError("db down")
+
+    monkeypatch.setattr("paradox_bot.cogs.extras.stats.prune_old_searches", boom)
+    await cog.prune_searches()  # must not raise

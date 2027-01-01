@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import gzip
 import json
 import logging
@@ -82,19 +83,24 @@ async def upload_to_pdx_tools(filename: str, payload: bytes) -> str:
     Raises:
         PdxToolsError: On any non-success response or unreadable payload.
     """
-    auth = aiohttp.BasicAuth(settings.pdx_tools_user_id, settings.pdx_tools_api_key)
+    # Build the Basic auth header by hand rather than aiohttp.BasicAuth / the
+    # `auth=` parameter, both deprecated for aiohttp 4.0. base64 of "user:key"
+    # is all the header is, and this keeps working across aiohttp versions.
+    credentials = f"{settings.pdx_tools_user_id}:{settings.pdx_tools_api_key}"
+    authorization = "Basic " + base64.b64encode(credentials.encode()).decode()
     timeout = aiohttp.ClientTimeout(total=settings.pdx_tools_timeout_seconds)
     content_type = "application/zip" if payload.startswith(ZIP_MAGIC) else "application/gzip"
     headers = {
         "pdx-tools-filename": filename,
         "Content-Type": content_type,
+        "Authorization": authorization,
     }
 
     try:
         async with (
             aiohttp.ClientSession(timeout=timeout) as session,
             session.post(
-                settings.pdx_tools_api_url, data=payload, auth=auth, headers=headers
+                settings.pdx_tools_api_url, data=payload, headers=headers
             ) as response,
         ):
             body = await response.text()

@@ -77,6 +77,10 @@ class PaginatedResultsView(ui.View):
     """
 
     def __init__(self, pages: list[dict[str, Any]], game: GameInfo, author_id: int) -> None:
+        # build_embed indexes pages[0]; a view with nothing to show is a caller
+        # bug. Fail loudly here rather than with an opaque IndexError later.
+        if not pages:
+            raise ValueError("PaginatedResultsView needs at least one page")
         super().__init__(timeout=settings.view_timeout_seconds)
         self.pages = pages
         self.game = game
